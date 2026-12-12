@@ -114,12 +114,33 @@ const CollapsibleTrigger = /* @__PURE__ */ React.forwardRef<
  * -----------------------------------------------------------------------------------------------*/
 
 const CONTENT_NAME = 'CollapsibleContent';
-const MEASURED_HEIGHT = '--radix-collapsible-measured-height';
-const MEASURED_WIDTH = '--radix-collapsible-measured-width';
-const contentDimensions = {
-  '--radix-collapsible-content-height': `var(${MEASURED_HEIGHT})`,
-  '--radix-collapsible-content-width': `var(${MEASURED_WIDTH})`,
+const measuredProperties = {
+  height: '--radix-collapsible-measured-height',
+  width: '--radix-collapsible-measured-width',
 };
+
+function applyDimension(style: CSSStyleDeclaration, axis: 'height' | 'width', size: number) {
+  const property = `--radix-collapsible-content-${axis}`;
+  const measured = measuredProperties[axis];
+  const alias = `var(${measured})`;
+  const current = style.getPropertyValue(property);
+  // Only manage our own alias. An inline override may equal the measured pixel value.
+  if (current && current !== alias) {
+    return;
+  }
+  if (size) {
+    const value = `${size}px`;
+    if (style.getPropertyValue(measured) !== value) {
+      style.setProperty(measured, value);
+    }
+    if (!current) {
+      style.setProperty(property, alias);
+    }
+  } else if (current === alias) {
+    style.removeProperty(property);
+    style.removeProperty(measured);
+  }
+}
 
 type CollapsibleContentElement = CollapsibleContentImplElement;
 interface CollapsibleContentProps extends Omit<CollapsibleContentImplProps, 'present'> {
@@ -163,15 +184,14 @@ const CollapsibleContentImpl = /* @__PURE__ */ React.forwardRef<
   const context = useCollapsibleContext(CONTENT_NAME, __scopeCollapsible);
   const [isPresent, setIsPresent] = React.useState(present);
   const ref = React.useRef<CollapsibleContentImplElement>(null);
-  const measurementsRef = React.useRef({ height: 'initial', width: 'initial' });
+  const measurementsRef = React.useRef({ height: 0, width: 0 });
   const restoreMeasurements = React.useCallback((node: CollapsibleContentImplElement | null) => {
-    ref.current = node;
     if (node) {
-      node.style.setProperty(MEASURED_HEIGHT, measurementsRef.current.height);
-      node.style.setProperty(MEASURED_WIDTH, measurementsRef.current.width);
+      applyDimension(node.style, 'height', measurementsRef.current.height);
+      applyDimension(node.style, 'width', measurementsRef.current.width);
     }
   }, []);
-  const composedRefs = useComposedRefs(forwardedRef, restoreMeasurements);
+  const composedRefs = useComposedRefs(forwardedRef, ref, restoreMeasurements);
   // when opening we want it to immediately open to retrieve dimensions
   // when closing we delay `present` to retrieve dimensions before closing
   const isOpen = context.open || isPresent;
@@ -196,12 +216,7 @@ const CollapsibleContentImpl = /* @__PURE__ */ React.forwardRef<
 
       // get width and height from full dimensions
       const rect = node.getBoundingClientRect();
-      measurementsRef.current = {
-        height: rect.height ? `${rect.height}px` : 'initial',
-        width: rect.width ? `${rect.width}px` : 'initial',
-      };
-      node.style.setProperty(MEASURED_HEIGHT, measurementsRef.current.height);
-      node.style.setProperty(MEASURED_WIDTH, measurementsRef.current.width);
+      measurementsRef.current = { height: rect.height, width: rect.width };
 
       // kick off any animations/transitions that were originally set up if it isn't the initial mount
       if (!isMountAnimationPreventedRef.current) {
@@ -217,6 +232,11 @@ const CollapsibleContentImpl = /* @__PURE__ */ React.forwardRef<
      */
   }, [context.open, present]);
 
+  // React may have removed an inline override without changing open or present.
+  useLayoutEffect(() => {
+    restoreMeasurements(ref.current);
+  });
+
   useLayoutEffect(() => {
     if (ref.current && isPresent !== present) {
       setIsPresent(present);
@@ -231,10 +251,6 @@ const CollapsibleContentImpl = /* @__PURE__ */ React.forwardRef<
       hidden={!isOpen}
       {...contentProps}
       ref={composedRefs}
-      style={{
-        ...contentDimensions,
-        ...props.style,
-      }}
     >
       {isOpen && children}
     </Primitive.div>

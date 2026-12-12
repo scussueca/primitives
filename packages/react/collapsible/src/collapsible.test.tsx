@@ -14,6 +14,36 @@ describe('content dimensions', () => {
     vi.restoreAllMocks();
   });
 
+  it('leaves unmeasured dimensions to the stylesheet', () => {
+    const panel = (open: boolean) => (
+      <>
+        <style>
+          {
+            '.panel { --radix-collapsible-content-height: 32px; --radix-collapsible-content-width: 52px; }'
+          }
+        </style>
+        <Collapsible.Root open={open}>
+          <Collapsible.Content forceMount className="panel" data-testid="panel" />
+        </Collapsible.Root>
+      </>
+    );
+    const { rerender } = render(panel(true));
+    const content = screen.getByTestId('panel');
+    const style = getComputedStyle(content);
+    expect(style.getPropertyValue('--radix-collapsible-content-height')).toBe('32px');
+    expect(style.getPropertyValue('--radix-collapsible-content-width')).toBe('52px');
+
+    vi.spyOn(content, 'getBoundingClientRect').mockReturnValueOnce(new DOMRect(0, 0, 80, 40));
+    rerender(panel(false));
+    expect(
+      getComputedStyle(content).getPropertyValue('--radix-collapsible-content-height'),
+    ).not.toBe('32px');
+    rerender(panel(true));
+    expect(getComputedStyle(content).getPropertyValue('--radix-collapsible-content-height')).toBe(
+      '32px',
+    );
+  });
+
   it('keeps the measured dimensions when an open slotted node is replaced', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
       new DOMRect(0, 0, 80, 40),
