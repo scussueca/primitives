@@ -3,6 +3,7 @@ import { axe } from 'vitest-axe';
 import type { RenderResult } from '@testing-library/react';
 import { cleanup, render, fireEvent, screen } from '@testing-library/react';
 import * as Collapsible from './collapsible';
+import { Slottable } from '../../slot/src/index';
 import { afterEach, describe, it, beforeEach, vi, expect } from 'vitest';
 
 const TRIGGER_TEXT = 'Trigger';
@@ -18,10 +19,12 @@ describe('content dimensions', () => {
 
   function dimensions(node: HTMLElement) {
     const style = getComputedStyle(node);
-    return [
-      style.getPropertyValue('--radix-collapsible-content-width'),
-      style.getPropertyValue('--radix-collapsible-content-height'),
-    ];
+    return ['width', 'height'].map((axis) => {
+      const value = style.getPropertyValue(`--radix-collapsible-content-${axis}`);
+      // jsdom does not resolve custom property references.
+      const reference = /^var\((--[^)]+)\)$/.exec(value)?.[1];
+      return reference ? style.getPropertyValue(reference) : value;
+    });
   }
 
   afterEach(() => {
@@ -121,27 +124,31 @@ describe('content dimensions', () => {
     expect(initialDimensions).toEqual(['80px', '40px']);
   });
 
-  it('preserves a slotted size that matched the previous measurement', () => {
-    let height = 40;
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
-      () => new DOMRect(0, 0, 80, height),
-    );
-    const style = { display: 'block', '--radix-collapsible-content-height': '40px' };
-    const panel = (open: boolean) => (
-      <Collapsible.Root open={open}>
-        <Collapsible.Content asChild forceMount>
-          <div style={style}>{CONTENT_TEXT}</div>
-        </Collapsible.Content>
-      </Collapsible.Root>
-    );
-    const { rerender } = render(panel(true));
-    height = 80;
-    rerender(panel(false));
-    const content = screen.getByText(CONTENT_TEXT);
-    expect(getComputedStyle(content).getPropertyValue('--radix-collapsible-content-height')).toBe(
-      '40px',
-    );
-  });
+  it.each([false, true])(
+    'preserves inline overrides as the panel grows (Slottable=%s)',
+    (wrapped) => {
+      const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect');
+      rect.mockReturnValue(new DOMRect(0, 0, 60, 80));
+      const style = {
+        display: 'block',
+        '--radix-collapsible-content-height': '120px',
+        '--radix-collapsible-content-width': '60px',
+      };
+      const child = <div style={style}>{CONTENT_TEXT}</div>;
+      const panel = (open: boolean) => (
+        <Collapsible.Root open={open}>
+          <Collapsible.Content asChild forceMount>
+            {wrapped ? <Slottable>{child}</Slottable> : child}
+          </Collapsible.Content>
+        </Collapsible.Root>
+      );
+      const { rerender } = render(panel(true));
+      expect(dimensions(screen.getByText(CONTENT_TEXT))).toEqual(['60px', '120px']);
+      rect.mockReturnValue(new DOMRect(0, 0, 90, 100));
+      rerender(panel(false));
+      expect(dimensions(screen.getByText(CONTENT_TEXT))).toEqual(['60px', '120px']);
+    },
+  );
 });
 
 describe('given a default Collapsible', () => {
