@@ -9,19 +9,60 @@ const TRIGGER_TEXT = 'Trigger';
 const CONTENT_TEXT = 'Content';
 
 describe('content dimensions', () => {
+  const stylesheet = (
+    <style>{`.panel {
+      --radix-collapsible-content-height: 36px;
+      --radix-collapsible-content-width: 56px;
+    }`}</style>
+  );
+
+  function dimensions(node: HTMLElement) {
+    const style = getComputedStyle(node);
+    return [
+      style.getPropertyValue('--radix-collapsible-content-width'),
+      style.getPropertyValue('--radix-collapsible-content-height'),
+    ];
+  }
+
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
   });
 
+  it.each([false, true])('respects cleared inline dimensions (asChild=%s)', (asChild) => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 80, 40),
+    );
+    const style = {
+      display: 'block',
+      '--radix-collapsible-content-height': null,
+      '--radix-collapsible-content-width': '',
+    };
+    const panel = (open: boolean) => (
+      <>
+        {stylesheet}
+        <Collapsible.Root open={open}>
+          <Collapsible.Content
+            className="panel"
+            asChild={asChild}
+            style={asChild ? undefined : style}
+          >
+            {asChild ? <div style={style}>{CONTENT_TEXT}</div> : CONTENT_TEXT}
+          </Collapsible.Content>
+        </Collapsible.Root>
+      </>
+    );
+    const { rerender } = render(panel(true));
+    expect(dimensions(screen.getByText(CONTENT_TEXT))).toEqual(['56px', '36px']);
+    rerender(panel(false));
+    rerender(panel(true));
+    expect(dimensions(screen.getByText(CONTENT_TEXT))).toEqual(['56px', '36px']);
+  });
+
   it('leaves unmeasured dimensions to the stylesheet', () => {
     const panel = (open: boolean) => (
       <>
-        <style>
-          {
-            '.panel { --radix-collapsible-content-height: 32px; --radix-collapsible-content-width: 52px; }'
-          }
-        </style>
+        {stylesheet}
         <Collapsible.Root open={open}>
           <Collapsible.Content forceMount className="panel" data-testid="panel" />
         </Collapsible.Root>
@@ -29,19 +70,13 @@ describe('content dimensions', () => {
     );
     const { rerender } = render(panel(true));
     const content = screen.getByTestId('panel');
-    const style = getComputedStyle(content);
-    expect(style.getPropertyValue('--radix-collapsible-content-height')).toBe('32px');
-    expect(style.getPropertyValue('--radix-collapsible-content-width')).toBe('52px');
+    expect(dimensions(content)).toEqual(['56px', '36px']);
 
     vi.spyOn(content, 'getBoundingClientRect').mockReturnValueOnce(new DOMRect(0, 0, 80, 40));
     rerender(panel(false));
-    expect(
-      getComputedStyle(content).getPropertyValue('--radix-collapsible-content-height'),
-    ).not.toBe('32px');
+    expect(dimensions(content)).toEqual(['80px', '40px']);
     rerender(panel(true));
-    expect(getComputedStyle(content).getPropertyValue('--radix-collapsible-content-height')).toBe(
-      '32px',
-    );
+    expect(dimensions(content)).toEqual(['56px', '36px']);
   });
 
   it('keeps the measured dimensions when an open slotted node is replaced', () => {
@@ -60,11 +95,7 @@ describe('content dimensions', () => {
     rerender(panel('second'));
     const current = screen.getByText(CONTENT_TEXT);
     expect(current).not.toBe(previous);
-    const style = getComputedStyle(current);
-    const height = style.getPropertyValue('--radix-collapsible-content-height');
-    const width = style.getPropertyValue('--radix-collapsible-content-width');
-    expect(style.getPropertyValue(/^var\((--[^)]+)\)$/.exec(height)![1]!)).toBe('40px');
-    expect(style.getPropertyValue(/^var\((--[^)]+)\)$/.exec(width)![1]!)).toBe('80px');
+    expect(dimensions(current)).toEqual(['80px', '40px']);
   });
 
   it('makes the measured dimensions available in the first commit', () => {
@@ -72,22 +103,13 @@ describe('content dimensions', () => {
       new DOMRect(0, 0, 80, 40),
     );
     const ref = React.createRef<HTMLDivElement>();
-    let dimensions: string[] | undefined;
+    let initialDimensions: string[] | undefined;
     render(
       <React.Profiler
         id="collapsible"
         onRender={(_, phase) => {
           if (phase === 'mount' && ref.current) {
-            const style = getComputedStyle(ref.current);
-            dimensions = [
-              '--radix-collapsible-content-width',
-              '--radix-collapsible-content-height',
-            ].map((property) => {
-              const value = style.getPropertyValue(property);
-              // jsdom does not resolve custom property references.
-              const reference = /^var\((--[^)]+)\)$/.exec(value)?.[1];
-              return reference ? style.getPropertyValue(reference) : value;
-            });
+            initialDimensions = dimensions(ref.current);
           }
         }}
       >
@@ -96,7 +118,7 @@ describe('content dimensions', () => {
         </Collapsible.Root>
       </React.Profiler>,
     );
-    expect(dimensions).toEqual(['80px', '40px']);
+    expect(initialDimensions).toEqual(['80px', '40px']);
   });
 
   it('preserves a slotted size that matched the previous measurement', () => {
