@@ -194,8 +194,6 @@ const CollapsibleContentImpl = /* @__PURE__ */ React.forwardRef<
         node.style.transitionDuration = originalStylesRef.current.transitionDuration!;
         node.style.animationName = originalStylesRef.current.animationName!;
       }
-
-      setIsPresent(present);
     }
     /**
      * depends on `context.open` because it will change to `false`
@@ -205,6 +203,52 @@ const CollapsibleContentImpl = /* @__PURE__ */ React.forwardRef<
      */
   }, [context.open, present]);
 
+  // Slot can merge styles from a nested child. Only update our own references
+  // on the resolved node, even if an override matches the last measurement.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || (height === heightRef.current && width === widthRef.current)) {
+      return;
+    }
+    const childStyle =
+      props.asChild && React.isValidElement<PrimitiveDivProps>(children)
+        ? children.props.style
+        : undefined;
+    for (const axis of ['height', 'width'] as const) {
+      const property = `--radix-collapsible-content-${axis}`;
+      const measured = `--radix-collapsible-measured-${axis}`;
+      const current = node.style.getPropertyValue(property);
+      if (
+        current
+          ? current !== `var(${measured})`
+          : (props.style && property in props.style) || (childStyle && property in childStyle)
+      ) {
+        continue;
+      }
+      const size = axis === 'height' ? heightRef.current : widthRef.current;
+      node.style.setProperty(measured, size ? `${size}px` : '');
+      node.style.setProperty(property, size ? `var(${measured})` : '');
+    }
+  });
+
+  useLayoutEffect(() => {
+    if (ref.current && isPresent !== present) {
+      setIsPresent(present);
+    }
+  }, [isPresent, present]);
+
+  const style = {
+    '--radix-collapsible-measured-height': height ? `${height}px` : undefined,
+    '--radix-collapsible-measured-width': width ? `${width}px` : undefined,
+    '--radix-collapsible-content-height': height
+      ? 'var(--radix-collapsible-measured-height)'
+      : undefined,
+    '--radix-collapsible-content-width': width
+      ? 'var(--radix-collapsible-measured-width)'
+      : undefined,
+    ...props.style,
+  };
+
   return (
     <Primitive.div
       data-state={getState(context.open)}
@@ -213,11 +257,7 @@ const CollapsibleContentImpl = /* @__PURE__ */ React.forwardRef<
       hidden={!isOpen}
       {...contentProps}
       ref={composedRefs}
-      style={{
-        [`--radix-collapsible-content-height` as any]: height ? `${height}px` : undefined,
-        [`--radix-collapsible-content-width` as any]: width ? `${width}px` : undefined,
-        ...props.style,
-      }}
+      style={style}
     >
       {isOpen && children}
     </Primitive.div>
